@@ -1,3 +1,7 @@
+Dec 08, 2026
+  human gene loader: genes in RGD without HGNC xref are matched by NCBI Gene id (no duplicates created)
+  final message is "=== OK === elapsed time: ..." or "=== FAILED === elapsed time: ..."; updated dependencies
+
 Oct 28, 2026
   migrated to postgres; dropped unused commons-net/httpclient; updated dependencies
 

@@ -44,15 +44,19 @@ public class NcbiHumanGeneLoader {
 
             // preload all active human HGNC xrefs and genes into in-memory maps once,
             // so per-row lookups don't hit the DB
-            Map<String, Gene> hgncToGene = loadHgncToGeneMap();
+            Map<Integer, Gene> activeGenes = loadActiveHumanGenes();
+            Map<String, Gene> hgncToGene = loadXdbIdToGeneMap(XdbId.XDB_KEY_HGNC, activeGenes);
             log.info("Active human genes with HGNC xrefs in RGD: " + hgncToGene.size());
+            // genes in RGD could have an NCBI Gene id but no HGNC xref -- they must not be created again
+            Map<String, Gene> ncbiToGene = loadXdbIdToGeneMap(XdbId.XDB_KEY_NCBI_GENE, activeGenes);
+            log.info("Active human genes with NCBI Gene xrefs in RGD: " + ncbiToGene.size());
 
             // parse all lines, filtering to those with HGNC IDs
             List<ParsedRow> rows = parseFile(localFile, counters);
 
             for (ParsedRow row : rows) {
                 try {
-                    processRow(row, hgncToGene, counters);
+                    processRow(row, hgncToGene, ncbiToGene, counters);
                 } catch (Exception e) {
                     counters.increment("ROWS_WITH_ERRORS");
                     log.error("ERROR processing row", e);
@@ -104,23 +108,28 @@ public class NcbiHumanGeneLoader {
         return rows;
     }
 
-    /** one-time bulk fetch: build a map from HGNC acc_id (e.g. "HGNC:5") to its active human Gene */
-    Map<String, Gene> loadHgncToGeneMap() throws Exception {
+    /** one-time bulk fetch: active human genes by RGD id */
+    Map<Integer, Gene> loadActiveHumanGenes() throws Exception {
         Map<Integer, Gene> byRgdId = new HashMap<>();
         for (Gene g : dao.getActiveGenes(SpeciesType.HUMAN)) {
             byRgdId.put(g.getRgdId(), g);
         }
-        Map<String, Gene> byHgnc = new HashMap<>();
-        for (XdbId x : dao.getActiveXdbIds(XdbId.XDB_KEY_HGNC, SpeciesType.HUMAN)) {
-            Gene g = byRgdId.get(x.getRgdId());
-            if (g != null) {
-                byHgnc.put(x.getAccId(), g);
-            }
-        }
-        return byHgnc;
+        return byRgdId;
     }
 
-    void processRow(ParsedRow row, Map<String, Gene> hgncToGene, CounterPool counters) throws Exception {
+    /** one-time bulk fetch: build a map from xref acc_id (e.g. HGNC "HGNC:5", or NCBI Gene "1") to its active human Gene */
+    Map<String, Gene> loadXdbIdToGeneMap(int xdbKey, Map<Integer, Gene> activeGenes) throws Exception {
+        Map<String, Gene> byAccId = new HashMap<>();
+        for (XdbId x : dao.getActiveXdbIds(xdbKey, SpeciesType.HUMAN)) {
+            Gene g = activeGenes.get(x.getRgdId());
+            if (g != null) {
+                byAccId.put(x.getAccId(), g);
+            }
+        }
+        return byAccId;
+    }
+
+    void processRow(ParsedRow row, Map<String, Gene> hgncToGene, Map<String, Gene> ncbiToGene, CounterPool counters) throws Exception {
 
         String[] cols = row.cols();
         String ncbiGeneId = cols[1];
@@ -139,8 +148,14 @@ public class NcbiHumanGeneLoader {
         String useSymbol = !symbolFromAuth.equals("-") ? symbolFromAuth : symbol;
         String useName = !fullNameFromAuth.equals("-") ? fullNameFromAuth : description;
 
-        // look up existing gene in RGD by HGNC xref via preloaded map (no DB roundtrip)
+        // look up existing gene in RGD by HGNC xref via preloaded map (no DB roundtrip);
+        // if not found, look it up by NCBI Gene id: the gene could be in RGD without an HGNC xref
         Gene existing = hgncToGene.get(hgncId);
+        boolean hgncXrefMissing = false;
+        if (existing == null) {
+            existing = ncbiToGene.get(ncbiGeneId);
+            hgncXrefMissing = existing != null;
+        }
 
         if (existing != null) {
             // gene already exists -- check for disparities
@@ -151,6 +166,12 @@ public class NcbiHumanGeneLoader {
             sb.append(hgncId);
             sb.append("  RGD:").append(existing.getRgdId());
             sb.append("  NCBI:").append(ncbiGeneId);
+
+            if (hgncXrefMissing) {
+                sb.append("  HGNC XREF MISSING IN RGD (gene matched by NCBI Gene id)");
+                counters.increment("GENES_ALREADY_IN_RGD_WITHOUT_HGNC_XREF");
+                hasDisparity = true;
+            }
 
             if (!Utils.stringsAreEqual(existing.getSymbol(), useSymbol)) {
                 sb.append("  SYMBOL: rgd=").append(existing.getSymbol()).append(" ncbi=").append(useSymbol);

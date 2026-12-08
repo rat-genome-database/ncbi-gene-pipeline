@@ -102,7 +102,5 @@ public class TranscriptQC {
         logStatus.info("   active transcripts processed: " + Utils.formatThousands(totalActiveTranscripts));
         logStatus.info("   withdrawn transcripts (no entry in TRANSCRIPTS table): " + Utils.formatThousands(totalWithdrawnTranscripts1));
         logStatus.info("   withdrawn transcripts (associated with inactive gene): " + Utils.formatThousands(totalWithdrawnTranscripts2));
-        logStatus.info("OK");
-        logStatus.info("");
     }
 }
