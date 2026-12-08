@@ -23,11 +23,13 @@ public class Manager {
 
     public static void main(String[] args) throws Exception {
 
-        DefaultListableBeanFactory bf = new DefaultListableBeanFactory();
-        new XmlBeanDefinitionReader(bf).loadBeanDefinitions(new FileSystemResource("properties/AppConfigure.xml"));
-        Manager manager = (Manager) (bf.getBean("manager"));
+        Logger log = LogManager.getLogger("status");
+        long time0 = System.currentTimeMillis();
 
         try {
+            DefaultListableBeanFactory bf = new DefaultListableBeanFactory();
+            new XmlBeanDefinitionReader(bf).loadBeanDefinitions(new FileSystemResource("properties/AppConfigure.xml"));
+            Manager manager = (Manager) (bf.getBean("manager"));
 
             for( String arg: args ) {
                 switch (arg) {
@@ -60,16 +62,15 @@ public class Manager {
                 }
             }
 
+            log.info("=== OK === elapsed time: "+Utils.formatElapsedTime(time0, System.currentTimeMillis()));
         } catch(Exception e) {
-            // print stack trace to error stream
-            Utils.printStackTrace(e, manager.logStatus);
-            throw e;
+            Utils.printStackTrace(e, log);
+            log.error("=== FAILED === elapsed time: "+Utils.formatElapsedTime(time0, System.currentTimeMillis()));
+            System.exit(1);
         }
     }
 
     void run(SeqLoader seqLoader) throws Exception {
-
-        long time0 = System.currentTimeMillis();
 
         logStatus.info("");
         logStatus.info("======");
@@ -85,8 +86,6 @@ public class Manager {
                 seqLoader.run(speciesTypeKey);
             }
         }
-
-        logStatus.info("=== OK == elapsed time "+Utils.formatElapsedTime(System.currentTimeMillis(), time0));
     }
 
     public void setVersion(String version) {
